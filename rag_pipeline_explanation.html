@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kiến trúc RAG End-to-End</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <script type="module">
+        import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+        mermaid.initialize({ startOnLoad: true, theme: 'dark',
+            themeVariables: { primaryColor: '#2563eb', primaryTextColor: '#fff', primaryBorderColor: '#3b82f6', lineColor: '#cbd5e1', secondaryColor: '#10b981', tertiaryColor: '#f59e0b' }
+        });
+    </script>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --text-color: #f8fafc;
+            --card-bg: #1e293b;
+            --border-color: #334155;
+            --accent-blue: #3b82f6;
+            --accent-green: #10b981;
+            --accent-purple: #8b5cf6;
+            --accent-orange: #f59e0b;
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            line-height: 1.6;
+            margin: 0;
+            padding: 40px 20px;
+        }
+        .container { max-width: 1200px; margin: 0 auto; }
+        header { text-align: center; margin-bottom: 50px; }
+        h1 {
+            font-size: 2.5rem;
+            background: linear-gradient(to right, #60a5fa, #c084fc);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 10px;
+        }
+        h2 {
+            border-bottom: 2px solid var(--border-color);
+            padding-bottom: 10px;
+            margin-top: 40px;
+            color: #93c5fd;
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 24px;
+            margin-top: 30px;
+        }
+        .card {
+            background-color: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 24px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1);
+            border-color: var(--accent-blue);
+        }
+        .badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 9999px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            margin-bottom: 15px;
+            text-transform: uppercase;
+        }
+        .badge-ingest   { background-color: rgba(139,92,246,0.2); color: #c4b5fd; border: 1px solid #8b5cf6; }
+        .badge-retrieve { background-color: rgba(59,130,246,0.2); color: #93c5fd; border: 1px solid #3b82f6; }
+        .badge-generate { background-color: rgba(16,185,129,0.2); color: #6ee7b7; border: 1px solid #10b981; }
+        .badge-eval     { background-color: rgba(245,158,11,0.2); color: #fcd34d; border: 1px solid #f59e0b; }
+        .badge-optional { background-color: rgba(99,102,241,0.2); color: #a5b4fc; border: 1px solid #6366f1; }
+        .diagram-container {
+            background-color: var(--card-bg);
+            padding: 30px;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+            margin: 40px 0;
+            overflow-x: auto;
+            text-align: center;
+        }
+        code {
+            background-color: #0f172a;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: monospace;
+            color: #fca5a5;
+        }
+        .note {
+            background-color: rgba(59,130,246,0.1);
+            border-left: 4px solid #3b82f6;
+            padding: 12px 16px;
+            border-radius: 4px;
+            margin-top: 10px;
+            color: #93c5fd;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>Kiến Trúc End-to-End Hệ Thống RAG Nâng Cao</h1>
+        <p>Báo cáo chi tiết về luồng xử lý, thuật toán và cấu trúc module</p>
+    </header>
+
+    <h2>1. Sơ đồ Pipeline Tổng Quan</h2>
+    <div class="card" style="margin-bottom: 20px;">
+        <p>Hệ thống gồm hai pha chính:</p>
+        <p><strong>1. Offline Indexing Phase:</strong> Raw Documents → Text Cleaning → Chunking → Embedding → ChromaDB Vector Index + BM25 Sparse Index</p>
+        <p><strong>2. Online Inference Phase:</strong> User Question → <em>(Tùy chọn: Multi-query / HyDE)</em> → Hybrid Retrieval (BM25 + Vector) → RRF → Cross-Encoder Reranker → Prompt → LLM → Evaluation</p>
+        <div class="note">
+            Multi-query và HyDE là hai chế độ mở rộng <strong>tùy chọn</strong> trong bước Retrieval. Hệ thống không bật mặc định (<code>mode=none</code>) để đảm bảo độ ổn định khi demo. Người dùng có thể chọn mode qua sidebar trong UI.
+        </div>
+    </div>
+
+    <div class="diagram-container">
+        <div class="mermaid">
+        graph TD
+            RawDocs[Raw Documents] --> Clean[Text Cleaning]
+            Clean --> Chunking[Chunking]
+            Chunking --> Embedding[Embedding]
+            Embedding --> VectorDB[(ChromaDB Vector Index)]
+            Chunking --> BM25[(BM25 Sparse Index)]
+
+            User([Người dùng]) --> Q_Mode{Query Transform Mode}
+            Q_Mode -- none --> DirectSearch[Query gốc]
+            Q_Mode -- multi_query --> MultiQ[Sinh 3 câu hỏi biến thể]
+            Q_Mode -- hyde --> HyDE[Sinh HyDE Document]
+
+            DirectSearch --> Hybrid
+            MultiQ --> Hybrid[Hybrid Search]
+            HyDE --> Hybrid
+
+            VectorDB --> Hybrid
+            BM25 --> Hybrid
+            Hybrid --> RRF[RRF Fusion]
+            RRF --> Reranker[Cross-Encoder Reranker]
+            Reranker --> Prompt[Prompt Engineering]
+            Prompt --> LLM[LLM Generation]
+            LLM --> Response[Câu trả lời]
+            Response -.-> Evaluator[Evaluation Metrics]
+        </div>
+    </div>
+
+    <h2>2. Chi tiết các Khối & Thuật toán</h2>
+    <div class="grid">
+
+        <!-- Data Ingestion -->
+        <div class="card">
+            <span class="badge badge-ingest">1. Data Ingestion</span>
+            <h3>Chuẩn bị Dữ liệu (Offline)</h3>
+            <p><strong>Chức năng:</strong> Chuyển đổi tài liệu thô thành vector toán học và chỉ mục từ khóa.</p>
+            <ul>
+                <li><strong>Text Chunking:</strong> Chia nhỏ văn bản (Recursive Character Text Splitter) để bảo toàn ngữ nghĩa.</li>
+                <li><strong>Dense Embedding:</strong> Mô hình <code>gte-multilingual-base</code> tạo vector ngữ nghĩa.</li>
+                <li><strong>Vector Database:</strong> Lưu vào <code>ChromaDB</code>, hỗ trợ k-NN search.</li>
+                <li><strong>Sparse Indexing:</strong> Thuật toán <code>BM25</code> dựa trên TF-IDF cho tìm kiếm từ khóa.</li>
+            </ul>
+        </div>
+
+        <!-- Query Transform (Optional) -->
+        <div class="card">
+            <span class="badge badge-optional">2. Query Transform (Tùy chọn)</span>
+            <h3>Biến đổi Truy vấn</h3>
+            <p><strong>Mặc định:</strong> <code>mode=none</code> — query đi thẳng vào retrieval, không qua LLM.</p>
+            <ul>
+                <li><strong>Multi-Query (tùy chọn):</strong> Sinh 3 câu hỏi tiếng Việt khác góc độ. Gộp kết quả bằng RRF. <em>(Đã tích hợp bộ lọc Regex chặn 100% tiếng Trung/CJK).</em></li>
+                <li><strong>HyDE (tùy chọn):</strong> Sinh đoạn tài liệu giả định liên quan. Chỉ dùng để tạo embedding hỗ trợ retrieval. <em>Không đưa HyDE document vào context cho LLM.</em></li>
+            </ul>
+            <div class="note">Mode "rewrite" (viết lại theo lịch sử chat) đã bị loại bỏ. Tệp <code>query_rewriter.py</code> đã bị xóa hoàn toàn khỏi hệ thống.</div>
+        </div>
+
+        <!-- Hybrid Search -->
+        <div class="card">
+            <span class="badge badge-retrieve">3. Hybrid Search & RRF</span>
+            <h3>Tìm kiếm Lai & Hợp nhất</h3>
+            <p><strong>Chức năng:</strong> Kết hợp Vector Search và BM25 để tăng độ bao phủ.</p>
+            <ul>
+                <li><strong>Vector Search:</strong> <code>Cosine Similarity</code> — tốt cho câu hỏi ngữ nghĩa.</li>
+                <li><strong>BM25 Search:</strong> Tìm kiếm từ khóa chính xác — tốt cho tên riêng, mã số.</li>
+                <li><strong>RRF (Reciprocal Rank Fusion):</strong><br>
+                    <code>RRF(d) = Σ_i 1 / (60 + rank_i(d))</code><br>
+                    Hợp nhất độc lập kết quả từ BM25 và Vector, giữ nguyên Chunk ID và metadata.
+                </li>
+            </ul>
+        </div>
+
+        <!-- Reranker -->
+        <div class="card">
+            <span class="badge badge-generate">4. Cross-Encoder Reranker</span>
+            <h3>Chấm điểm lại kết quả</h3>
+            <p><strong>Chức năng:</strong> Sàng lọc kết quả thô từ Retrieval để lấy chunk phù hợp nhất.</p>
+            <ul>
+                <li><strong>Mô hình:</strong> <code>gte-multilingual-reranker-base</code> — nhận cặp (Question, Passage) và chấm điểm liên quan.</li>
+                <li><strong>Ngưỡng cơ bản:</strong> Nếu điểm chunk cao nhất dưới 0.3, hệ thống từ chối trả lời thay vì đưa context kém cho LLM.</li>
+            </ul>
+        </div>
+
+        <!-- LLM Generation -->
+        <div class="card">
+            <span class="badge badge-generate">5. Prompt + LLM Generation</span>
+            <h3>Sinh Văn Bản</h3>
+            <p><strong>Chức năng:</strong> Đưa context đã lọc vào Prompt, yêu cầu LLM tổng hợp câu trả lời.</p>
+            <ul>
+                <li><strong>Mô hình:</strong> <code>qwen2.5:3b</code> (Ollama, local) hoặc <code>Gemini 2.0 Flash</code> (API).</li>
+                <li><strong>Prompt Engineering:</strong> Prompt đơn giản, context-grounded:
+                    <em>"Chỉ sử dụng ngữ cảnh được cung cấp. Nếu không có thông tin, hãy nói: Tôi không tìm thấy thông tin này..."</em>
+                </li>
+                <li><strong>Validation:</strong> Dựa hoàn toàn vào LLM tuân thủ prompt. Xóa bỏ hoàn toàn lớp Python guard <code>validate_response</code>.</li>
+            </ul>
+        </div>
+
+        <!-- Evaluation -->
+        <div class="card">
+            <span class="badge badge-eval">6. Evaluation Metrics</span>
+            <h3>Đánh Giá Hệ Thống</h3>
+            <p><strong>Endpoint:</strong> <code>POST /api/evaluate</code></p>
+            <ul>
+                <li><strong>Recall@5 & nDCG@5:</strong> Đánh giá chất lượng retrieval.</li>
+                <li><strong>Context Recall:</strong> Context có bao phủ đủ ý trong Reference Answer không?</li>
+                <li><strong>Faithfulness:</strong> Answer có bám vào Context không?</li>
+                <li><strong>Answer Relevancy:</strong> Answer có trả lời đúng trọng tâm câu hỏi không?</li>
+            </ul>
+        </div>
+
+    </div>
+
+    <h2 style="margin-top: 50px;">3. Tổng Kiểm kê Hệ thống</h2>
+    <div class="card" style="margin-top: 20px;">
+        <h3 style="color: #fca5a5; margin-top: 10px;">A. API Endpoints</h3>
+        <ul style="margin-left: 20px;">
+            <li><strong><code>POST /api/search</code>:</strong> Endpoint tìm kiếm gốc (giữ nguyên, không sửa).</li>
+            <li><strong><code>POST /api/chat</code>:</strong> Endpoint RAG chính — nhận <code>question</code>, <code>query_transform_mode</code> (none/multi_query/hyde), <code>top_k</code>.</li>
+            <li><strong><code>POST /api/evaluate</code>:</strong> Endpoint đánh giá 5 metric.</li>
+        </ul>
+
+        <h3 style="color: #6ee7b7; margin-top: 20px;">B. Module chính</h3>
+        <ul style="margin-left: 20px;">
+            <li><strong><code>query_transform/</code>:</strong> Dispatcher với 3 mode: none, multi_query, hyde.</li>
+            <li><strong><code>hybrid_search/</code>:</strong> Vector + BM25 + RRF Fusion chuẩn xác.</li>
+            <li><strong><code>re_rank/</code>:</strong> Cross-Encoder Reranker.</li>
+            <li><strong><code>evaluation/</code>:</strong> 5 metric đánh giá tự động chuẩn RAGAS.</li>
+            <li><strong><code>llms/</code>:</strong> Abstraction layer hỗ trợ Ollama / Gemini / OpenAI.</li>
+        </ul>
+
+        <h3 style="color: #93c5fd; margin-top: 20px;">C. Mô hình & Database</h3>
+        <ul style="margin-left: 20px;">
+            <li><strong>Vector Database:</strong> ChromaDB (<code>chroma_db/</code>).</li>
+            <li><strong>Embedding:</strong> <code>Alibaba-NLP/gte-multilingual-base</code>.</li>
+            <li><strong>Reranker:</strong> <code>Alibaba-NLP/gte-multilingual-reranker-base</code>.</li>
+            <li><strong>LLM:</strong> <code>qwen2.5:3b</code> (mặc định, thông qua Ollama).</li>
+        </ul>
+
+        <h3 style="color: #fcd34d; margin-top: 20px;">D. Những cơ chế đã BỊ XÓA (Cleanup)</h3>
+        <ul style="margin-left: 20px;">
+            <li><strong>Query Rewriting theo chat history:</strong> Mode "rewrite" bị xóa. Xóa luôn tệp mã nguồn <code>query_rewriter.py</code>.</li>
+            <li><strong>Semantic Router trong /api/chat:</strong> Đã tắt. Hỏi đáp đi thẳng vào RAG, tránh router phân loại sai.</li>
+            <li><strong>Anti-Hallucination Guard:</strong> Hàm Python <code>validate_response</code> dài 50 dòng trước đây <strong>đã bị xóa toàn bộ</strong> khỏi source code. Hệ thống kiểm soát Hallucination bằng Threshold của Reranker (0.3) và Prompt Engineering.</li>
+            <li><strong>Subject/Entity/Relation filtering:</strong> Đã xóa toàn bộ.</li>
+            <li><strong>Stateful Chat History:</strong> Không còn gửi mảng lịch sử xuống từ UI nữa.</li>
+        </ul>
+    </div>
+
+    <h2 style="margin-top: 50px;">4. Điểm nổi bật (Advanced RAG)</h2>
+    <div class="card" style="margin-top: 20px;">
+        <p>Hệ thống được xây dựng theo hướng <strong>Advanced RAG</strong> với trọng tâm ổn định, tinh gọn, sạch mã nguồn (Clean Code):</p>
+        <ol style="margin-left: 20px;">
+            <li><strong>Hybrid Search (BM25 + Vector) + RRF</strong> — Giải quyết điểm yếu của từng phương pháp đơn lẻ. ID và Metadata được gộp chuẩn.</li>
+            <li><strong>Cross-Encoder Reranker</strong> — Chấm điểm ngữ nghĩa chéo để bảo vệ hệ thống khỏi tài liệu không liên quan (ngưỡng 0.3).</li>
+            <li><strong>Multi-query có lọc nhiễu</strong> — Bổ sung Regex lọc sạch Tiếng Trung (CJK) do LLM đôi khi bị ảo giác ngôn ngữ sinh ra.</li>
+            <li><strong>Prompt-grounded generation</strong> — Xóa bỏ các vòng lặp Python Regex phức tạp, dùng Prompt thuần để giới hạn LLM.</li>
+            <li><strong>Evaluation tự động 5 metric</strong> — Sẵn sàng cho việc giám sát chất lượng lâu dài.</li>
+        </ol>
+    </div>
+
+    <h2 style="margin-top: 50px;">5. Phương pháp Đánh giá</h2>
+    <div class="card" style="margin-top: 20px;">
+        <h3 style="color: #6ee7b7; margin-top: 10px;">A. Input cho mỗi metric</h3>
+        <ul style="margin-left: 20px;">
+            <li><strong>Context Recall:</strong> (retrieved_contexts vs reference_answer) — Context có bao phủ đủ ý trong đáp án mẫu?</li>
+            <li><strong>Faithfulness:</strong> (generated_answer vs retrieved_contexts) — Answer có bám Context không?</li>
+            <li><strong>Answer Relevancy:</strong> (question vs generated_answer) — Answer có đúng trọng tâm câu hỏi không?</li>
+        </ul>
+
+        <h3 style="color: #93c5fd; margin-top: 20px;">B. Cơ chế đánh giá</h3>
+        <ul style="margin-left: 20px;">
+            <li><strong>LLM-as-a-Judge:</strong> LLM đọc và suy luận để cho điểm 0–1.</li>
+            <li><strong>Embedding Similarity:</strong> Cosine similarity bằng <code>gte-multilingual-base</code>.</li>
+            <li><strong>Hybrid Fallback:</strong> Khi LLM judge cho điểm bất thường, kết hợp keyword overlap và embedding similarity để ổn định kết quả. Đây là heuristic trong môi trường thử nghiệm, không phải thước đo tuyệt đối.</li>
+        </ul>
+
+        <p><strong>Kết luận:</strong> Evaluation module phù hợp để theo dõi chất lượng RAG trong quá trình thử nghiệm và demo. Kết quả nên được xem là đánh giá tự động tương đối, bổ sung cho đánh giá thủ công.</p>
+    </div>
+
+    <h2 style="margin-top: 50px;">6. Cấu trúc File Hệ thống</h2>
+    <div class="card" style="margin-top: 20px;">
+        <pre><code style="display: block; padding: 15px; color: #6ee7b7; font-size: 14px; overflow-x: auto;">retrieval-backend-with-rag-main/
+├── <b>serve.py</b>                      # Backend API chính (Flask)
+├── requirements.txt
+├── .env
+│
+├── <b>query_transform/</b>              # Query Transform (none / multi_query / hyde)
+│   ├── core.py                   # Dispatcher — mode=none không gọi LLM
+│   ├── multi_query.py            # Sinh 3 câu hỏi biến thể
+│   └── hyde.py                   # Sinh HyDE document
+│
+├── <b>hybrid_search/</b>                # Hybrid Search: Vector + BM25 + RRF
+│   ├── core.py
+│   ├── bm25_index.py
+│   └── rrf.py
+│
+├── <b>re_rank/</b>                      # Cross-Encoder Reranker
+│   └── core.py
+│
+├── <b>embeddings/</b>
+│   └── sentenceTransformer.py
+│
+├── <b>llms/</b>                         # LLM abstraction (Ollama / Gemini / OpenAI)
+│   ├── llms.py
+│   ├── localLlms.py
+│   └── onlinesLlms.py
+│
+├── <b>evaluation/</b>                   # 5 Evaluation Metrics
+│   ├── evaluator.py
+│   ├── retrieval_metrics.py
+│   ├── generation_metrics.py
+│   └── utils.py
+│
+├── <b>ui/</b>
+│   └── app.py                    # Streamlit UI — chọn mode qua sidebar
+│
+└── <b>tests/</b>
+    ├── test_retrieval_metrics.py
+    └── test_generation_metrics.py</code></pre>
+    </div>
+
+    <h2 style="margin-top: 50px;">7. Kết luận</h2>
+    <div class="card" style="margin-top: 20px; border-color: #f59e0b;">
+        <p>Pipeline hiện tại là một Advanced RAG hoàn chỉnh, bao gồm:</p>
+        <p><strong>Chunking → Embedding → ChromaDB → Hybrid Search (BM25 + Vector) → RRF → Cross-Encoder Reranker → Prompt → LLM → Evaluation → Streamlit UI</strong></p>
+        <p>Hai kỹ thuật mở rộng <strong>Multi-query</strong> và <strong>HyDE</strong> có thể bật tùy chọn qua UI sidebar. Mặc định hệ thống chạy <code>mode=none</code> để đảm bảo ổn định và dễ demo.</p>
+        <p>Các cơ chế phức tạp như Query Rewriting theo lịch sử hội thoại, Semantic Router trong /api/chat, Subject/Entity filtering và Anti-Hallucination Guard đã được loại bỏ để đơn giản hóa pipeline và tránh lỗi khó kiểm soát.</p>
+    </div>
+
+    <h2 style="margin-top: 50px;">8. Bảng Thông số & Tham số Kỹ thuật (Parameters)</h2>
+    <div class="card" style="margin-top: 20px;">
+        <p>Danh sách các cấu hình và siêu tham số (hyperparameters) hiện tại đang chạy thực tế trong mã nguồn, dùng để tinh chỉnh và báo cáo:</p>
+        
+        <h3 style="color: #c4b5fd; margin-top: 20px;">A. Data Indexing & Chunking</h3>
+        <ul>
+            <li><strong>Chunk Size:</strong> <code>512</code> ký tự (Tối đa số ký tự mỗi chunk).</li>
+            <li><strong>Vector Dimension:</strong> <code>768</code> (Định dạng vector sinh ra từ model GTE).</li>
+            <li><strong>Vector Database:</strong> ChromaDB (lưu trữ local, k-NN search).</li>
+            <li><strong>Sparse Index:</strong> BM25 (thuật toán TF-IDF nâng cao cho từ khóa).</li>
+        </ul>
+
+        <h3 style="color: #93c5fd; margin-top: 20px;">B. Retrieval & RRF Fusion</h3>
+        <ul>
+            <li><strong>Top K (API Default):</strong> <code>5</code> (Lấy 5 document tốt nhất để đưa vào Prompt). Người dùng có thể chọn 1–10 qua giao diện.</li>
+            <li><strong>Search Fetch Limit (Internal):</strong> <code>max(top_k * 3, 15)</code>. Hệ thống sẽ truy xuất dư từ DB (ít nhất 15 chunks) để RRF và Reranker có đủ không gian sàng lọc.</li>
+            <li><strong>Hệ số RRF (k):</strong> <code>60</code> (Công thức: 1 / (60 + rank)). Theo chuẩn paper Reciprocal Rank Fusion.</li>
+        </ul>
+
+        <h3 style="color: #6ee7b7; margin-top: 20px;">C. Cross-Encoder Reranker</h3>
+        <ul>
+            <li><strong>Mô hình Reranker:</strong> <code>Alibaba-NLP/gte-multilingual-reranker-base</code>.</li>
+            <li><strong>Reranker Threshold:</strong> <code>0.3</code>. Ngưỡng chống Hallucination. Nếu không có chunk nào đạt điểm ≥ 0.3, API trực tiếp trả về "Tôi không tìm thấy thông tin này" (tránh đẩy rác vào LLM).</li>
+            <li><strong>Max Passages to LLM:</strong> <code>min(top_k, 5)</code>. Dù người dùng set top_k cao, hệ thống vẫn khống chế tối đa 5 chunk tốt nhất vào LLM context để tránh pha loãng prompt.</li>
+        </ul>
+
+        <h3 style="color: #fcd34d; margin-top: 20px;">D. Khối sinh văn bản (LLM)</h3>
+        <ul>
+            <li><strong>Model mặc định:</strong> <code>qwen2.5:3b</code> (Local thông qua Ollama engine).</li>
+            <li><strong>Temperature:</strong> <code>0.0</code>. Đã được ép cứng (hardcode) bằng 0.0 kèm theo <code>top_k=10, top_p=0.5</code> trong cấu hình gọi Ollama API để triệt tiêu hoàn toàn lỗi LLM sinh ra ký tự rác (như "Cǒc", "Cc") do ảo giác tiếng Việt.</li>
+        </ul>
+
+        <h3 style="color: #a5b4fc; margin-top: 20px;">E. Query Transform</h3>
+        <ul>
+            <li><strong>Số biến thể sinh ra (Multi-query):</strong> <code>n_queries = 3</code> (sinh 3 biến thể + 1 query gốc = 4 câu truy vấn chạy song song).</li>
+            <li><strong>Độ dài văn bản giả định (HyDE):</strong> Prompt giới hạn khoảng <code>80-120 từ</code>.</li>
+        </ul>
+    </div>
+
+</div>
+
+</body>
+</html>

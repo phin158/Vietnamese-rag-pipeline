@@ -1,0 +1,1 @@
+curl -s -X POST http://localhost:5002/api/chat -H "Content-Type: application/json" -d "{\"question\": \"vợ Phạm Văn Đồng là ai\", \"query_transform_mode\": \"none\", \"top_k\": 5}" | grep -o "\"retrieval_queries\":\[[^]]*\]"
